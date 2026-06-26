@@ -171,10 +171,11 @@ body{
   z-index:2;
 }
 .target__label{
-  font-size:1.35rem;
+  font-size:clamp(.85rem, 2.8vw, 1.35rem);
   letter-spacing:.02em;
   color:var(--maroon);
   display:flex; align-items:center; gap:.4em;
+  white-space:nowrap;
 }
 
 .envelope{
@@ -229,7 +230,7 @@ body{
 /* ---- the bow (centred, shooting up at the letter) ---- */
 .archer{
   position:absolute;
-  left:50%; bottom:12%;
+  left:50%; bottom:4%;
   width:180px; height:180px;
   transform:translateX(-50%);
   pointer-events:none;
@@ -577,7 +578,6 @@ body{
   .envelope{ width:164px; height:116px; }
   .envelope__flap{ border-left-width:77px; border-right-width:77px; border-top-width:56px; }
   .envelope__seal{ top:46px; }
-  .target__label{ font-size:1.15rem; }
   .title{ font-size:1.3rem; }
   .cat{ width:128px; }
   .content{ padding:18px 14px 20px; min-height:260px; gap:14px; }

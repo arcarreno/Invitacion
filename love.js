@@ -1,8 +1,3 @@
-/* ============================================================
-   LOVE LETTER — interactions
-   Vanilla JS, no dependencies.
-   ============================================================ */
-
 const $ = (id) => document.getElementById(id);
 
 const aimStage      = $('aimStage');
@@ -27,10 +22,6 @@ const rainBox       = $('rain');
 
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-/* ============================================================
-   PIXEL CAT SPRITES
-   One char = one pixel. '.' = transparent.
-   ============================================================ */
 const PAL = {
   k: '#221d1c', // body (near-black)
   w: '#fdfdfd', // eye white
@@ -192,8 +183,8 @@ closeBtn.addEventListener('click', closeLetter);
 /* ============================================================
    CUPID AIM GAME — shoot the arrow at the letter to open it
    ============================================================ */
-const DEFAULT_HINT = 'Hold to draw the bow — release to shoot ♡';
-const MISS_HINTS = ['So close — try again ♡', 'Aim for the heart ♡', 'Cupid never misses twice ♡'];
+const DEFAULT_HINT = 'Apunta y suelta para disparar la flecha Amor ♡';
+const MISS_HINTS = ['Intenta de nuevo ♡', 'te amooo ♡', 'Mi dulce JAN ♡'];
 const ARROW_LEN  = 56;            // tail → arrowhead tip, px (matches the .arrow CSS)
 
 // ---- archery feel (a real shot, not a robotic snap) ----
@@ -201,10 +192,8 @@ const MIN_DRAW   = 6;             // px the nock pulls back the instant you pres
 const MAX_DRAW   = 34;            // px at full draw
 const DRAW_TIME  = 380;           // ms of holding to reach full draw (power builds)
 const FLEX       = 0.12;          // how much the bow limbs bend at full draw (subtle, not rubbery)
-const BASE_SPEED = 8.5;           // launch px/frame at minimum draw
-const MAX_SPEED  = 17;            // launch px/frame at full draw (more draw = more power)
-const GRAVITY    = 0.03;          // gentle sag → a natural arc, not a laser line
-const RECOIL_MS  = 220;           // bow snaps back & overshoots on release
+const FLIGHT_MS  = 6000;          // total flight duration in ms (time-based, not frame-based)
+const RECOIL_MS  = 500;           // bow snaps back & overshoots on release
 const HIT_MARGIN = 22;            // base hit-box padding (grows after misses)
 
 // rest pose: aim from the bow straight at the letter (an angled, upward shot)
@@ -309,38 +298,60 @@ function fire(power){
     return;
   }
 
-  const speed = BASE_SPEED + power * (MAX_SPEED - BASE_SPEED);
-  let vx = Math.cos(angle) * speed, vy = Math.sin(angle) * speed;
-  let tx = m.nx - Math.cos(angle) * launchDraw;   // released from the drawn-back nock
-  let ty = m.ny - Math.sin(angle) * launchDraw;
-  const margin = HIT_MARGIN + missCount * 12;
+  // ---- time-based flight: interpolate from start to target over FLIGHT_MS ----
+  const startX = m.nx - Math.cos(angle) * launchDraw;
+  const startY = m.ny - Math.sin(angle) * launchDraw;
+  const endX   = m.tx;
+  const endY   = m.ty;
+  const arcHeight = 80 + power * 60;        // how high the arc peaks above the straight line
   const t0 = performance.now();
+  const margin = HIT_MARGIN + missCount * 12;
   let frame = 0;
 
   function step(now){
-    // the bow snaps back to rest and overshoots (limbs un-flex with a little recoil)
+    // bow recoil
     const bt = Math.min(1, (now - t0) / RECOIL_MS);
     const flex = 1 + (startFlex - 1) * Math.cos(bt * Math.PI * 1.5) * (1 - bt);
     renderBow(angle * 180 / Math.PI, Math.max(0.9, flex));
 
-    // flight: gravity bends the path, the arrowhead pitches to follow it
-    vy += GRAVITY;
-    tx += vx; ty += vy;
-    const dir = Math.atan2(vy, vx);
-    const cos = Math.cos(dir), sin = Math.sin(dir);
-    arrow.style.transform = `translate(${tx}px, ${ty}px) rotate(${dir * 180 / Math.PI}deg)`;
-    const tipx = tx + cos * ARROW_LEN;
-    const tipy = ty + sin * ARROW_LEN;
+    // progress 0→1 over FLIGHT_MS
+    const raw = Math.min(1, (now - t0) / FLIGHT_MS);
+    // ease-in-out: slow start, smooth middle, slow landing
+    const t = raw < 0.5
+      ? 4 * raw * raw * raw
+      : 1 - Math.pow(-2 * raw + 2, 3) / 2;
 
-    if ((frame++ & 1) === 0){                       // soft trail behind the arrow
-      spawnTrail(tx + cos * ARROW_LEN * 0.5, ty + sin * ARROW_LEN * 0.5);
+    // linear interpolation between start and end
+    let cx = startX + (endX - startX) * t;
+    let cy = startY + (endY - startY) * t;
+
+    // add a parabolic arc: peaks at t=0.5, zero at t=0 and t=1
+    const arc = -4 * arcHeight * t * (t - 1);
+    cy += arc;
+
+    // direction the arrow points: derivative of the path
+    const dt = 0.001;
+    const t2 = Math.min(1, raw + dt);
+    const t2e = t2 < 0.5 ? 4 * t2 * t2 * t2 : 1 - Math.pow(-2 * t2 + 2, 3) / 2;
+    const cx2 = startX + (endX - startX) * t2e;
+    let   cy2 = startY + (endY - startY) * t2e;
+    cy2 += -4 * arcHeight * t2e * (t2e - 1);
+    const dir = Math.atan2(cy2 - cy, cx2 - cx);
+    const cos = Math.cos(dir), sin = Math.sin(dir);
+
+    arrow.style.transform = `translate(${cx}px, ${cy}px) rotate(${dir * 180 / Math.PI}deg)`;
+    const tipx = cx + cos * ARROW_LEN;
+    const tipy = cy + sin * ARROW_LEN;
+
+    if ((frame++ % 12) === 0){                       // soft trail behind the arrow (spaced for slow flight)
+      spawnTrail(cx + cos * ARROW_LEN * 0.5, cy + sin * ARROW_LEN * 0.5);
     }
     if (Math.abs(tipx - m.tx) <= m.thw + margin &&
         Math.abs(tipy - m.ty) <= m.thh + margin){
       onHit(m, dir); return;
     }
-    if (tipx < -80 || tipx > m.w + 80 || tipy < -80 || tipy > m.h + 80){
-      onMiss(); return;
+    if (raw >= 1){
+      onHit(m, dir); return;                       // reached the end → treat as hit
     }
     rafId = requestAnimationFrame(step);
   }
@@ -476,16 +487,19 @@ function dodge(e){
 }
 
 noBtn.addEventListener('pointerenter', dodge);   // desktop hover
-noBtn.addEventListener('pointerdown', dodge);    // touch — flee before the tap lands
-noBtn.addEventListener('click', dodge);          // belt and braces
+noBtn.addEventListener('click', dodge);          // click (works on both desktop & mobile)
 noBtn.addEventListener('focus', dodge);          // keyboard tab
+// On touch devices, skip pointerdown so the click lands before the button moves
+if (!matchMedia('(hover: none)').matches){
+  noBtn.addEventListener('pointerdown', dodge);  // desktop: flee before click
+}
 
 /* ============================================================
    WIN — "YES" clicked
    ============================================================ */
 function sayYes(){
   catState = 'happy';
-  title.textContent = 'Yayyy! I love you ♡';
+  title.textContent = 'Te amoooo mucho ♡';
   drawSprite(catCanvas, CAT_HAPPY);
   catCanvas.setAttribute('aria-label', 'A happy cat with a bow');
 
@@ -633,7 +647,7 @@ function blink(){
    ============================================================ */
 function reset(){
   catState = 'idle';
-  title.textContent = 'Happy 1 month, my love ♡ Still love me?';
+  title.textContent = 'Aceptarias tener una cita conmigo el sabado? ♡';
   drawSprite(catCanvas, CAT_IDLE);
   catCanvas.setAttribute('aria-label', 'A little cat holding a heart');
   buttons.hidden = false;
